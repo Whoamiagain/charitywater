@@ -35,6 +35,7 @@ const state = {
   },
   trail: [],
   ripples: [],
+  confetti: [],
   objects: [],
   nextObjectX: 900,
   scoreFlashFrames: 0,
@@ -73,6 +74,57 @@ function addRipple(x, y) {
     start: performance.now(),
     duration: 150,
   });
+}
+
+function triggerConfetti() {
+  const centerX = canvas.clientWidth / 2;
+  const centerY = canvas.clientHeight / 2;
+  const colors = ['#ffc907', '#2ecc71', '#3498db', '#e74c3c', '#9b59b6'];
+
+  for (let index = 0; index < 100; index += 1) {
+    state.confetti.push({
+      x: centerX,
+      y: centerY,
+      vx: randomRange(-4, 4),
+      vy: randomRange(-8, -2),
+      color: colors[Math.floor(Math.random() * colors.length)],
+      size: randomRange(4, 8),
+      rotation: randomRange(0, Math.PI * 2),
+      rotationSpeed: randomRange(-0.25, 0.25),
+      opacity: 1,
+    });
+  }
+}
+
+function drawConfetti() {
+  if (!state.confetti.length) {
+    return;
+  }
+
+  const gravity = 0.12;
+
+  for (let index = state.confetti.length - 1; index >= 0; index -= 1) {
+    const particle = state.confetti[index];
+
+    particle.x += particle.vx;
+    particle.y += particle.vy;
+    particle.vy += gravity;
+    particle.rotation += particle.rotationSpeed;
+    particle.opacity -= 0.01;
+
+    if (particle.opacity <= 0) {
+      state.confetti.splice(index, 1);
+      continue;
+    }
+
+    ctx.save();
+    ctx.translate(particle.x, particle.y);
+    ctx.rotate(particle.rotation);
+    ctx.globalAlpha = particle.opacity;
+    ctx.fillStyle = particle.color;
+    ctx.fillRect(-particle.size / 2, -particle.size / 2, particle.size, particle.size);
+    ctx.restore();
+  }
 }
 
 function updateScore(value) {
@@ -141,66 +193,14 @@ function updatePowerUpUI() {
   `).join('');
 }
 
-/*function drawJerryCans() {
-  const dpr = window.devicePixelRatio || 1;
-  const screenW = canvas.width / dpr;
-  const padding = 18;
-  const canW = 28;
-  const canH = 36;
-  const spacing = 12;
-  const totalWidth = canW * 3 + spacing * 2;
-  const startX = screenW - padding - totalWidth;
-  const y = padding;
 
-  for (let i = 0; i < 3; i += 1) {
-    const x = startX + i * (canW + spacing);
-
-    ctx.save();
-    ctx.lineJoin = 'round';
-    ctx.lineCap = 'round';
-    ctx.lineWidth = 2;
-
-    // main jerry can silhouette
-    ctx.beginPath();
-    ctx.moveTo(x + canW * 0.12, y + canH * 0.12);
-    ctx.lineTo(x + canW * 0.62, y + canH * 0.12);
-    ctx.lineTo(x + canW * 0.88, y + canH * 0.36);
-    ctx.lineTo(x + canW * 0.88, y + canH * 0.84);
-    ctx.lineTo(x + canW * 0.12, y + canH * 0.84);
-    ctx.lineTo(x + canW * 0.12, y + canH * 0.36);
-    ctx.closePath();
-
-    // spout
-    const spoutW = canW * 0.18;
-    const spoutH = canH * 0.14;
-    const spoutX = x + canW * 0.62;
-    const spoutY = y - spoutH * 0.18;
-
-    if (i < state.lives) {
-      ctx.fillStyle = '#FFC907';
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(0,0,0,0.12)';
-      ctx.stroke();
-      ctx.fillStyle = 'rgba(0,0,0,0.06)';
-      ctx.fillRect(spoutX, spoutY, spoutW, spoutH);
-    } else {
-      ctx.strokeStyle = '#CCCCCC';
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.rect(spoutX, spoutY, spoutW, spoutH);
-      ctx.stroke();
-    }
-
-    ctx.restore();
-  }
-}*/
 
 function drawJerryCans() {
   livesPanel.innerHTML = '';
 
   for (let i = 0; i < 3; i++) {
     const img = document.createElement('img');
-    img.src = 'assets/jerry-can.png'; 
+    img.src = './assets/jerry-can.png'; 
     img.alt = 'Jerry Can Life Icon';
     img.style.width = '20px';
     img.style.height = 'auto';
@@ -865,7 +865,15 @@ function updateMissionSummary() {
 }
 
 function showMissionSummary() {
+  const savedHighScore = Number(window.localStorage.getItem('pipelineRushHighScore') || 0);
+  const isNewHighScore = state.score > savedHighScore;
+
   updateMissionSummary();
+
+  if (isNewHighScore) {
+    triggerConfetti();
+  }
+
   missionSummary.hidden = false;
 }
 
@@ -877,18 +885,29 @@ function resetGame() {
   window.cancelAnimationFrame(state.animationFrameId);
   ctx.clearRect(0, 0, canvas.width, canvas.height);
 
+  if (state.shieldTimer) {
+    window.clearTimeout(state.shieldTimer);
+  }
+
   state.score = 0;
   state.lives = 3;
   state.gameSpeed = 4;
   state.isGameOver = false;
   state.activeShield = false;
+  state.shieldTimer = null;
   state.shieldExpires = 0;
+  state.activeSlowdown = false;
+  state.slowdownExpires = 0;
+  state.activeMultiplier = false;
+  state.multiplierExpires = 0;
   state.nextSpeedThreshold = 100;
   state.objects.length = 0;
   state.ripples.length = 0;
   state.trail.length = 0;
+  state.confetti.length = 0;
   state.tip.x = 100;
   state.tip.y = 240;
+  state.tip.vx = 4;
   state.tip.vy = 2;
   state.viewportOffset = 0;
   state.scoreFlashFrames = 0;
@@ -898,6 +917,7 @@ function resetGame() {
 
   hideMissionSummary();
   updateLivesUI();
+  updatePowerUpUI();
   scoreValue.textContent = state.score;
 
   state.animationFrameId = requestAnimationFrame((timestamp) => {
@@ -926,6 +946,7 @@ function gameLoop(timestamp) {
   drawRipples(timestamp);
   drawDamageOverlay();
   drawHealOverlay();
+  drawConfetti();
   updatePowerUpUI();
   drawJerryCans();
 
