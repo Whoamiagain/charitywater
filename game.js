@@ -39,6 +39,7 @@ const state = {
   nextObjectX: 900,
   scoreFlashFrames: 0,
   damageFlashFrames: 0,
+  healFlashFrames: 0,
   viewportOffset: 0,
   nextSpeedThreshold: 100,
   animationFrameId: null,
@@ -495,7 +496,9 @@ function updateObjects() {
     const powerupTypes = ['shield', 'slowdown', 'multiplier'];
     let type;
 
-    if (roll < aquiferThreshold) {
+    if (Math.random() > 0.97) {
+      type = 'wrench';
+    } else if (roll < aquiferThreshold) {
       type = 'aquifer';
     } else if (roll < obstacleThreshold) {
       type = 'obstacle';
@@ -503,19 +506,23 @@ function updateObjects() {
       type = powerupTypes[Math.floor(Math.random() * powerupTypes.length)];
     }
 
-    const isPowerup = type === 'shield' || type === 'slowdown' || type === 'multiplier';
+    const isPowerup = type === 'shield' || type === 'slowdown' || type === 'multiplier' || type === 'wrench';
     const baseWidth = isPowerup ? 32 : randomRange(80, 140);
     const baseHeight = isPowerup ? 32 : randomRange(60, 110);
-    const width = type === 'aquifer'
-      ? Math.round(baseWidth * 0.7)
-      : type === 'obstacle'
-        ? Math.round(50 * obstacleExpansion)
-        : baseWidth;
-    const height = type === 'aquifer'
-      ? Math.round(baseHeight * 0.7)
-      : type === 'obstacle'
-        ? Math.round(50 * obstacleExpansion)
-        : baseHeight;
+    const width = type === 'wrench'
+      ? 40
+      : type === 'aquifer'
+        ? Math.round(baseWidth * 0.7)
+        : type === 'obstacle'
+          ? Math.round(50 * obstacleExpansion)
+          : baseWidth;
+    const height = type === 'wrench'
+      ? 40
+      : type === 'aquifer'
+        ? Math.round(baseHeight * 0.7)
+        : type === 'obstacle'
+          ? Math.round(50 * obstacleExpansion)
+          : baseHeight;
     const gap = randomRange(minSpacing, maxSpacing);
     const x = lastX + gap;
     const minY = 60;
@@ -549,25 +556,36 @@ function updateObjects() {
 function checkCollisions() {
   const now = performance.now();
 
-  state.objects.forEach((object) => {
+  for (let i = state.objects.length - 1; i >= 0; i--) {
+    const object = state.objects[i];
     if (!object.collected && isIntersectingTip(object)) {
       object.collected = true;
+
+      if (object.type === 'wrench') {
+        if (state.lives < 3) {
+          state.healFlashFrames = 20;
+        }
+        state.lives = Math.min(state.lives + 1, 3);
+        updateLivesUI();
+        state.objects.splice(i, 1);
+        continue;
+      }
 
       if (object.type === 'slowdown') {
         state.activeSlowdown = true;
         state.slowdownExpires = now + 6000;
-        return;
+        continue;
       }
 
       if (object.type === 'multiplier') {
         state.activeMultiplier = true;
         state.multiplierExpires = now + 5000;
-        return;
+        continue;
       }
 
       collectObject(object);
     }
-  });
+  }
 }
 
 function drawPuddle(object, x, y) {
@@ -653,6 +671,28 @@ function drawObjects() {
       ctx.lineTo(x, y + object.height * 0.5);
       ctx.closePath();
       ctx.fill();
+    } else if (object.type === 'wrench') {
+      ctx.fillStyle = '#2ECC71';
+      ctx.beginPath();
+      ctx.arc(x + object.width / 2, y + object.height / 2, Math.min(object.width, object.height) * 0.5, 0, Math.PI * 2);
+      ctx.fill();
+      
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = 4;
+      ctx.lineCap = 'round';
+      const centerX = x + object.width / 2;
+      const centerY = y + object.height / 2;
+      const crossRadius = Math.min(object.width, object.height) * 0.25;
+      
+      ctx.beginPath();
+      ctx.moveTo(centerX - crossRadius, centerY);
+      ctx.lineTo(centerX + crossRadius, centerY);
+      ctx.stroke();
+      
+      ctx.beginPath();
+      ctx.moveTo(centerX, centerY - crossRadius);
+      ctx.lineTo(centerX, centerY + crossRadius);
+      ctx.stroke();
     } else if (object.type === 'obstacle' || object.type === 'aquifer') {
       drawPuddle(object, x, y);
       if (DEBUG_DRAW_HITBOXES && object.puddleVertices) {
@@ -773,6 +813,18 @@ function drawDamageOverlay() {
   state.damageFlashFrames -= 1;
 }
 
+function drawHealOverlay() {
+  if (state.healFlashFrames <= 0) {
+    return;
+  }
+
+  ctx.save();
+  ctx.fillStyle = 'rgba(46, 204, 113, 0.25)';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.restore();
+  state.healFlashFrames -= 1;
+}
+
 function drawRipples(now) {
   const remainingRipples = [];
 
@@ -841,6 +893,7 @@ function resetGame() {
   state.viewportOffset = 0;
   state.scoreFlashFrames = 0;
   state.damageFlashFrames = 0;
+  state.healFlashFrames = 0;
   state.nextObjectX = state.tip.x + 900;
 
   hideMissionSummary();
@@ -872,6 +925,7 @@ function gameLoop(timestamp) {
   drawPipeline();
   drawRipples(timestamp);
   drawDamageOverlay();
+  drawHealOverlay();
   updatePowerUpUI();
   drawJerryCans();
 
