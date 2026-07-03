@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Pipeline Rush</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <main class="game-wrapper" aria-label="Pipeline Rush game">
+        <section class="game-stage">
+          <canvas id="game-canvas" width="960" height="540" aria-label="Pipeline Rush gameplay canvas"></canvas>
+          <div class="hud" aria-live="polite">
+            <div class="score-panel">
+              <span class="score-value">0</span>
+              <span class="score-label">Liters</span>
+            </div>
+            <div class="lives-panel" aria-label="Player lives"></div>
+            <div id="powerup-tracker" class="powerup-tracker" aria-live="polite"></div>
+          </div>
+        </section>
+      </main>
+
+      <div class="overlay overlay-start" id="start-screen" role="dialog" aria-modal="true">
+        <div class="overlay-panel">
+          <h1>Pipeline Rush</h1>
+          <p>Route clean water pipelines through the terrain and deliver as many liters as possible.</p>
+          <button type="button" id="begin-game">Begin Journey</button>
+        </div>
+      </div>
+
+      <div class="overlay overlay-summary" id="mission-summary" role="dialog" aria-modal="true" hidden>
+        <div class="overlay-panel">
+          <h2>Mission Summary</h2>
+          <p>Final Liters Delivered</p>
+          <div class="summary-values">
+            <span class="final-score">0</span>
+            <span class="summary-label">Liters</span>
+          </div>
+          <div class="high-score">
+            <span>High Score</span>
+            <strong class="high-score-value">0</strong>
+          </div>
+          <div class="summary-actions">
+            <button type="button" id="reset-game">Route Next Well</button>
+            <a class="external-link" href="https://www.charitywater.org" target="_blank" rel="noopener noreferrer">Visit Charity Water</a>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <img src="assets/logo.png" class="brand-logo" alt="charity: water logo" />
+
+    <script type="module" src="game.js"></script>
+  </body>
+</html>
