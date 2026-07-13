@@ -13,6 +13,19 @@ const resetButton = document.getElementById('reset-game');
 // Toggle to show obstacle hitboxes and puddle polygons for debugging
 const DEBUG_DRAW_HITBOXES = false;
 
+const sounds = {
+  collect: new Audio('assets/collect.mp3'),
+  damage: new Audio('assets/damage.mp3'),
+  click: new Audio('assets/click.mp3'),
+};
+
+const MILESTONES = [
+  { score: 20, message: '💧 Surveying the Ground!' },
+  { score: 50, message: '🚀 Pipeline System Moving Fast!' },
+  { score: 100, message: '✨ Halfway There! Delivering Clean Water!' },
+  { score: 200, message: '🌟 Engineering Marvel Unlocked!' },
+];
+
 const DIFFICULTY_CONFIG = {
   easy: { speedMultiplier: 0.85, spawnRateModifier: 0.7, scoreGoal: 15 },
   normal: { speedMultiplier: 1.0, spawnRateModifier: 1.0, scoreGoal: 25 },
@@ -143,10 +156,30 @@ function drawConfetti() {
   }
 }
 
+function showMilestoneAlert(message) {
+  const milestoneAlert = document.getElementById('milestone-alert');
+  if (!milestoneAlert) {
+    return;
+  }
+
+  milestoneAlert.textContent = message;
+  milestoneAlert.classList.add('show');
+
+  window.clearTimeout(milestoneAlert.hideTimeout);
+  milestoneAlert.hideTimeout = window.setTimeout(() => {
+    milestoneAlert.classList.remove('show');
+  }, 2500);
+}
+
 function updateScore(value) {
   state.score += value;
   scoreValue.textContent = state.score;
   state.scoreFlashFrames = 5;
+
+  const milestone = MILESTONES.find((entry) => entry.score === state.score);
+  if (milestone) {
+    showMilestoneAlert(milestone.message);
+  }
 
   if (state.score >= state.nextSpeedThreshold) {
     state.gameSpeed *= 1.1;
@@ -346,8 +379,16 @@ function spawnObject() {
   const height = type === 'shield' || type === 'slowdown' || type === 'multiplier'
     ? 32 * sizeScale
     : randomRange(60, 110) * sizeScale;
+  const canvasWidth = canvas.width / (window.devicePixelRatio || 1);
+  const canvasHeight = canvas.height / (window.devicePixelRatio || 1);
   const minY = 80;
-  const maxY = canvas.height / (window.devicePixelRatio || 1) - height - 80;
+  const maxY = canvasHeight - height - 80;
+  const x = state.isVerticalMode
+    ? randomRange(0, Math.max(0, canvasWidth - width))
+    : state.nextObjectX;
+  const y = state.isVerticalMode
+    ? canvasHeight
+    : randomRange(minY, Math.max(minY, maxY));
 
   const puddleData = (type === 'obstacle' || type === 'aquifer')
     ? { puddlePoints: Array.from({ length: 6 }, () => randomRange(0.75, 1.25)) }
@@ -355,8 +396,8 @@ function spawnObject() {
 
   state.objects.push({
     type,
-    x: state.nextObjectX,
-    y: randomRange(minY, Math.max(minY, maxY)),
+    x,
+    y,
     width,
     height,
     collected: false,
@@ -369,7 +410,9 @@ function spawnObject() {
     pushed.puddleVertices = computePuddleVertices(pushed);
   }
 
-  state.nextObjectX += 220 + randomRange(80, 160);
+  if (!state.isVerticalMode) {
+    state.nextObjectX += 220 + randomRange(80, 160);
+  }
 }
 
 function ensureObjects() {
@@ -382,6 +425,16 @@ function ensureObjects() {
 function isIntersectingTip(obj) {
   const tipX = state.tip.x;
   const tipY = state.tip.y;
+
+  if (state.isVerticalMode) {
+    return (
+      tipX >= obj.x &&
+      tipX <= obj.x + obj.width &&
+      tipY >= obj.y &&
+      tipY <= obj.y + obj.height
+    );
+  }
+
   if (obj.type === 'obstacle' || obj.type === 'aquifer') {
     // Primary collision: the tip center lies on (near) the quadratic boundary used to draw the puddle
     if (pointNearPuddleBoundary(tipX, tipY, obj, 3)) {
@@ -410,7 +463,7 @@ function collectObject(obj) {
 
   if (obj.type === 'aquifer') {
     const difficultySettings = DIFFICULTY_CONFIG[state.currentDifficulty];
-    const scoreAmount = Math.round((state.activeMultiplier ? 20 : 10) * difficultySettings.speedMultiplier);
+    const scoreAmount = Math.round((state.activeMultiplier ? 20 : 10));
     updateScore(scoreAmount);
   }
 
@@ -420,6 +473,7 @@ function collectObject(obj) {
 
   if (obj.type === 'obstacle') {
     if (state.activeShield !== true) {
+      sounds.damage.play();
       state.lives -= 1;
       updateLivesUI();
       triggerDamage();
@@ -486,7 +540,16 @@ function updateObjects() {
   const baseSpeed = 4 * difficultySettings.speedMultiplier;
   state.gameSpeed = baseSpeed + difficultyFactor * 4.5;
 
+  state.objects.forEach((object) => {
+    if (state.isVerticalMode) {
+      object.y -= state.gameSpeed;
+    }
+  });
+
   state.objects = state.objects.filter((object) => {
+    if (state.isVerticalMode) {
+      return object.y + object.height >= -80 && !object.collected;
+    }
     return object.x + object.width >= viewportLeft && !object.collected;
   });
 
@@ -512,7 +575,7 @@ function updateObjects() {
   const aquiferThreshold = 0.4;
   const obstacleThreshold = aquiferThreshold + 0.4;
 
-  while (lastX < horizon) {
+  while (state.isVerticalMode ? state.objects.length < 4 : lastX < horizon) {
     const roll = Math.random();
     const powerupTypes = ['shield', 'slowdown', 'multiplier'];
     let type;
@@ -545,10 +608,16 @@ function updateObjects() {
           ? Math.round(50 * obstacleExpansion)
           : baseHeight;
     const gap = randomRange(minSpacing, maxSpacing);
-    const x = lastX + gap;
+    const canvasWidth = canvas.width / (window.devicePixelRatio || 1);
+    const canvasHeight = canvas.height / (window.devicePixelRatio || 1);
+    const x = state.isVerticalMode
+      ? randomRange(0, Math.max(0, canvasWidth - width))
+      : lastX + gap;
     const minY = 60;
-    const maxPlayableY = canvas.height / (window.devicePixelRatio || 1) - 80 - height;
-    const y = randomRange(minY, Math.max(minY, maxPlayableY));
+    const maxPlayableY = canvasHeight - 80 - height;
+    const y = state.isVerticalMode
+      ? canvasHeight
+      : randomRange(minY, Math.max(minY, maxPlayableY));
 
     const puddleData = (type === 'obstacle' || type === 'aquifer')
       ? { puddlePoints: Array.from({ length: 6 }, () => randomRange(0.75, 1.25)) }
@@ -583,6 +652,7 @@ function checkCollisions() {
       object.collected = true;
 
       if (object.type === 'wrench') {
+        sounds.collect.play();
         if (state.lives < 3) {
           state.healFlashFrames = 20;
         }
@@ -593,12 +663,14 @@ function checkCollisions() {
       }
 
       if (object.type === 'slowdown') {
+        sounds.collect.play();
         state.activeSlowdown = true;
         state.slowdownExpires = now + 6000;
         continue;
       }
 
       if (object.type === 'multiplier') {
+        sounds.collect.play();
         state.activeMultiplier = true;
         state.multiplierExpires = now + 5000;
         continue;
@@ -1026,9 +1098,13 @@ setDifficulty(state.currentDifficulty);
 window.addEventListener('resize', resizeCanvas);
 window.addEventListener('keydown', onInputEvent, { passive: false });
 window.addEventListener('touchstart', onInputEvent, { passive: false });
-resetButton.addEventListener('click', resetGame);
+resetButton.addEventListener('click', () => {
+  sounds.click.play();
+  resetGame();
+});
 resetButton.addEventListener('touchstart', (event) => {
   event.preventDefault();
+  sounds.click.play();
   resetGame();
 }, { passive: false });
 
@@ -1052,9 +1128,13 @@ function startGame() {
   state.animationFrameId = requestAnimationFrame(gameLoop);
 }
 
-startButton.addEventListener('click', startGame);
+startButton.addEventListener('click', () => {
+  sounds.click.play();
+  startGame();
+});
 startButton.addEventListener('touchstart', (event) => {
   event.preventDefault();
+  sounds.click.play();
   startGame();
 }, { passive: false });
 
