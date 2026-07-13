@@ -13,6 +13,12 @@ const resetButton = document.getElementById('reset-game');
 // Toggle to show obstacle hitboxes and puddle polygons for debugging
 const DEBUG_DRAW_HITBOXES = false;
 
+const DIFFICULTY_CONFIG = {
+  easy: { speedMultiplier: 0.85, spawnRateModifier: 0.7, scoreGoal: 15 },
+  normal: { speedMultiplier: 1.0, spawnRateModifier: 1.0, scoreGoal: 25 },
+  hard: { speedMultiplier: 1.35, spawnRateModifier: 1.4, scoreGoal: 40 },
+};
+
 const state = {
   score: 0,
   lives: 3,
@@ -20,6 +26,7 @@ const state = {
   isGameStarted: false,
   isGameOver: false,
   isVerticalMode: false,
+  currentDifficulty: 'normal',
   activeShield: false,
   shieldTimer: null,
   shieldExpires: 0,
@@ -45,6 +52,15 @@ const state = {
   nextSpeedThreshold: 100,
   animationFrameId: null,
 };
+
+function setDifficulty(difficulty) {
+  const normalizedDifficulty = DIFFICULTY_CONFIG[difficulty] ? difficulty : 'normal';
+  state.currentDifficulty = normalizedDifficulty;
+
+  document.querySelectorAll('.diff-btn').forEach((button) => {
+    button.classList.toggle('active', button.dataset.diff === normalizedDifficulty);
+  });
+}
 
 function resizeCanvas() {
   const ratio = window.devicePixelRatio || 1;
@@ -310,6 +326,8 @@ function triggerDamage() {
 }
 
 function spawnObject() {
+  const difficultySettings = DIFFICULTY_CONFIG[state.currentDifficulty];
+  const sizeScale = difficultySettings.speedMultiplier >= 1 ? 1.05 : 0.95;
   const roll = Math.random();
   const powerupTypes = ['shield', 'slowdown', 'multiplier'];
   let type;
@@ -323,11 +341,11 @@ function spawnObject() {
   }
 
   const width = type === 'shield' || type === 'slowdown' || type === 'multiplier'
-    ? 32
-    : randomRange(80, 140);
+    ? 32 * sizeScale
+    : randomRange(80, 140) * sizeScale;
   const height = type === 'shield' || type === 'slowdown' || type === 'multiplier'
-    ? 32
-    : randomRange(60, 110);
+    ? 32 * sizeScale
+    : randomRange(60, 110) * sizeScale;
   const minY = 80;
   const maxY = canvas.height / (window.devicePixelRatio || 1) - height - 80;
 
@@ -391,7 +409,8 @@ function collectObject(obj) {
   obj.collected = true;
 
   if (obj.type === 'aquifer') {
-    const scoreAmount = state.activeMultiplier ? 20 : 10;
+    const difficultySettings = DIFFICULTY_CONFIG[state.currentDifficulty];
+    const scoreAmount = Math.round((state.activeMultiplier ? 20 : 10) * difficultySettings.speedMultiplier);
     updateScore(scoreAmount);
   }
 
@@ -457,13 +476,15 @@ function updatePipeline(deltaTime) {
 
 function updateObjects() {
   const viewportLeft = state.viewportOffset;
+  const difficultySettings = DIFFICULTY_CONFIG[state.currentDifficulty];
   const rawDifficulty = Math.min(state.score / 1000, 1.0);
   const difficultyFactor = Math.min(
     1.0,
     rawDifficulty <= 0.5 ? rawDifficulty : 0.5 + (rawDifficulty - 0.5) * 1.5
   );
 
-  state.gameSpeed = 4 + difficultyFactor * 4.5;
+  const baseSpeed = 4 * difficultySettings.speedMultiplier;
+  state.gameSpeed = baseSpeed + difficultyFactor * 4.5;
 
   state.objects = state.objects.filter((object) => {
     return object.x + object.width >= viewportLeft && !object.collected;
@@ -482,12 +503,12 @@ function updateObjects() {
     state.activeMultiplier = false;
   }
 
-  const targetSpeed = 4 + difficultyFactor * 4.5;
+  const targetSpeed = baseSpeed + difficultyFactor * 4.5;
   state.gameSpeed = state.activeSlowdown ? targetSpeed * 0.6 : targetSpeed;
 
-  const minSpacing = 280 - difficultyFactor * 130;
-  const maxSpacing = 450 - difficultyFactor * 220;
-  const obstacleExpansion = 3.0 + difficultyFactor * 0.5;
+  const minSpacing = (280 - difficultyFactor * 130) / difficultySettings.spawnRateModifier;
+  const maxSpacing = (450 - difficultyFactor * 220) / difficultySettings.spawnRateModifier;
+  const obstacleExpansion = (3.0 + difficultyFactor * 0.5) * (difficultySettings.speedMultiplier >= 1 ? 1.05 : 0.95);
   const aquiferThreshold = 0.4;
   const obstacleThreshold = aquiferThreshold + 0.4;
 
@@ -852,7 +873,34 @@ function drawRipples(now) {
   state.ripples = remainingRipples;
 }
 
+function updateMissionSummaryDetails() {
+  const difficultySettings = DIFFICULTY_CONFIG[state.currentDifficulty];
+  const panel = missionSummary.querySelector('.overlay-panel');
+
+  if (!panel) {
+    return;
+  }
+
+  let goalElement = panel.querySelector('.summary-goal');
+  if (!goalElement) {
+    goalElement = document.createElement('div');
+    goalElement.className = 'summary-goal summary-values';
+    const actions = panel.querySelector('.summary-actions');
+    if (actions) {
+      panel.insertBefore(goalElement, actions);
+    } else {
+      panel.appendChild(goalElement);
+    }
+  }
+
+  goalElement.innerHTML = `
+    <span class="summary-goal-label">Victory Goal</span>
+    <strong class="summary-goal-value">${difficultySettings.scoreGoal}</strong>
+  `;
+}
+
 function updateMissionSummary() {
+  updateMissionSummaryDetails();
   finalScoreElement.textContent = state.score;
   const savedHighScore = Number(window.localStorage.getItem('pipelineRushHighScore') || 0);
   const highScore = Math.max(savedHighScore, state.score);
@@ -891,7 +939,7 @@ function resetGame() {
 
   state.score = 0;
   state.lives = 3;
-  state.gameSpeed = 4;
+  state.gameSpeed = 4 * DIFFICULTY_CONFIG[state.currentDifficulty].speedMultiplier;
   state.isGameOver = false;
   state.activeShield = false;
   state.shieldTimer = null;
@@ -967,6 +1015,14 @@ function gameLoop(timestamp) {
   state.animationFrameId = requestAnimationFrame(gameLoop);
 }
 
+document.querySelectorAll('.diff-btn').forEach((button) => {
+  button.addEventListener('click', () => {
+    setDifficulty(button.dataset.diff || 'normal');
+  });
+});
+
+setDifficulty(state.currentDifficulty);
+
 window.addEventListener('resize', resizeCanvas);
 window.addEventListener('keydown', onInputEvent, { passive: false });
 window.addEventListener('touchstart', onInputEvent, { passive: false });
@@ -986,6 +1042,8 @@ function startGame() {
     return;
   }
 
+  const difficultySettings = DIFFICULTY_CONFIG[state.currentDifficulty];
+  state.gameSpeed = 4 * difficultySettings.speedMultiplier;
   state.isGameStarted = true;
   hideStartScreen();
   lastTime = performance.now();
